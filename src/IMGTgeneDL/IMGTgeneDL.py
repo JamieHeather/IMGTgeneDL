@@ -6,16 +6,19 @@ IMGTupdate.py
 A script to download the most up-to-date germline genes from IMGT/GENE-DB
 """
 
-
+import csv
 import os
 import argparse
 import collections as coll
+import copy
 import datetime
 import re
 import textwrap
 import warnings
 import sys
 from requests import get
+from requests.exceptions import RequestException
+from . import __version__
 
 # Ensure correct importlib-resources function imported
 if sys.version_info < (3, 9):
@@ -23,9 +26,9 @@ if sys.version_info < (3, 9):
 else:
     import importlib.resources as importlib_resources       # importlib.resources
 
-__version__ = '0.6.1'
 __author__ = 'Jamie Heather'
-__email__ = 'jheather@mgh.harvard.edu'
+
+DEFAULT_TIMEOUT = 30
 
 warnings.filterwarnings('ignore', message='Unverified HTTPS request')
 
@@ -37,19 +40,20 @@ def args():
 
     # Help flag
     parser = argparse.ArgumentParser(
-        description="IMGTupdate " + str(__version__) + '\n' +
-                    ": Download the most up-to-date germline gene information from IMGT/GENE-DB")
+        description="IMGTupdate " + str(__version__) +
+                    ": Download up-to-date TCR & IG germline gene sequences from IMGT/GENE-DB")
 
     parser.add_argument('-s', '--in_species', required=False, type=str, default='Homo+sapiens',
-                        help='Species to download. Use genus/species, separated with a \'+\'. '
+                        help='Species to download. Use genus/species, separated with a \'+\', '
+                             'comma-delimited for multiple, or \'*\' for all available species. '
                              'Default = \'Homo+sapiens\'.')
     parser.add_argument('-n', '--common_names', action='store_true', required=False, default=False,
                         help='Flag to specify species by common name.')
 
     # Fields related to downloading specific fields
     parser.add_argument('-r', '--get_all_regions', action='store_true', required=False, default=False,
-                        help='Flag to download all regions (leader, V, D, J, constant) for the specific loci.'
-                             '\nNB: overrides all -l/-v/-d/-j/-c options.')
+                        help='Flag to download all regions (leader, V, D, J, constant) for the specific loci. '
+                             'Overrides all -l/-v/-d/-j/-c options.')
     parser.add_argument('-l', '--get_l', action='store_true', required=False, default=False,
                         help='Flag to download leader (L-PART1+L-PART2) sequences.')
     parser.add_argument('-v', '--get_v', action='store_true', required=False, default=False,
@@ -62,7 +66,7 @@ def args():
                         help='Flag to download constant region sequences.')
     parser.add_argument('-x', '--get_x', type=str, required=False,
                         help='Download arbitrary IMGT regions. String or comma-delimited list, '
-                             'e.g. \'V-GENE,L-PART1\'.')
+                             'e.g. \'L-PART1+L-PART2=V,J-RS=J\'. See README.')
 
     parser.add_argument('-L', '--loci', required=False, type=str, default='AB',
                         help='Loci to download, as characters/strings (ABGD). Default = \'AB\'.')
@@ -71,12 +75,13 @@ def args():
                         help='File name for writing out to, overwriting default auto-generated name.')
 
     parser.add_argument('-m', '--output_mode', required=False, type=str, default='simple',
-                        help='Mode to save data in. Current options are "simple" (default) and "stitchr".')
+                        help='Mode to save data in. '
+                             'Current options are "simple" (default), "stitchr", "archive", and "species".')
 
     # Fields related to downloading the whole database
     parser.add_argument('-a', '--get_all', action='store_true', required=False, default=False,
-                        help='Disregard all specific download options and just grab whole GENE-DB database.'
-                             '\nNB: Only contains V/D/J/C sequence (i.e. no leader sequences).')
+                        help='Disregard all specific download options and just grab whole GENE-DB database. '
+                             'Only contains V/D/J/C sequence (i.e. no leader sequences).')
 
     parser.add_argument('-gap', '--gapped', action='store_true', required=False, default=False,
                         help='Flag to download gapped genes if using the -a flag, rather than ungapped (default).')
@@ -85,24 +90,38 @@ def args():
                         help='Optional flag to download in-frame pseudogenes if using the -a flag,'
                              ' rather than all (default).')
 
+    parser.add_argument('--all_fasta', required=False, type=str,
+                        help="Path to '-a' FASTA file for '-m species' mode.")
+    parser.add_argument('--archive_fasta', required=False, type=str,
+                        help="Path to '-m archive' FASTA file for '-m species' mode.")
+
+    parser.add_argument('-pc', '--print_c_variants', action='store_true', required=False, default=False,
+                        help='Print the contents of the "c-region-variant-configs.tsv" file.')
+    parser.add_argument('-ps', '--print_species', action='store_true', required=False, default=False,
+                        help='Print the contents of the "species.tsv" file.')
+    parser.add_argument('--version', action='version', version=__version__,
+                        help='Print current package version number.')
     return parser.parse_args()
 
 
-def download_genedb(url_to_dl, fasta_file):
+def download_genedb(url_to_dl, fasta_file, timeout=DEFAULT_TIMEOUT):
     """
-    :param url_to_dl: URL of requested IMGT-GENE/DB resource
-    :param fasta_file: path to fasta file to save locally
-    :return: nothing, just save the contents of the URL locally
+    Download a requested resource from IMGT/GENE-DB, writing out to a local FASTA file.
+    :param url_to_dl: str, URL of requested IMGT-GENE/DB resource.
+    :param fasta_file: str, path to FASTA file to save locally.
+    :param timeout: int or float, request timeout in seconds.
+    :return: nothing, just save the contents of the URL locally.
     """
 
     try:
+        response = get(url_to_dl, verify=False, timeout=timeout)
+        response.raise_for_status()
         with open(fasta_file, "wb") as file:
-            response = get(url_to_dl, verify=False)
             file.write(response.content)
 
-    except:
+    except RequestException as exc:
         raise ConnectionError("Failed to download IMGT/GENE-DB raw data. Check connection/input options. \n"
-                              "URL = " + url_to_dl)
+                              "URL = " + url_to_dl) from exc
 
 
 def readfa(fp):
@@ -136,6 +155,26 @@ def readfa(fp):
             yield name, ''.join(seqs)  # yield a fasta record
             if not last:
                 break
+
+import csv
+
+
+def format_tsv_table(tsv_path):
+    """
+    Format a tab-separated file into an aligned terminal table.
+    :param tsv_path: str, path to the TSV file.
+    :return: str, formatted terminal table string.
+    """
+    with open(tsv_path, 'r', encoding='utf-8', newline='') as handle:
+        rows = list(csv.reader(handle, delimiter='\t'))
+
+    if not rows:
+        return
+
+    widths = [max(len(cell) for cell in col) for col in zip(*rows)]
+    lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows]
+    lines.insert(1, "  ".join("-" * w for w in widths))
+    return "\n".join(lines)
 
 
 def today():
@@ -199,17 +238,21 @@ def get_url(in_args, url_stem):
         raise IOError("IMGT/GENE-DB does not offer a gapped nucleotide FASTA with in frame pseudogenes.")
 
 
-def get_release(url_stem):
+def get_release(url_stem, timeout=DEFAULT_TIMEOUT):
     """
-    :param url_stem:
-    :return: the release number taken from the IGMT website
+    Fetch the release number taken from the IMGT website.
+    :param url_stem: str, base URL for IMGT/GENE-DB resources.
+    :param timeout: int or float, request timeout in seconds.
+    :return: str, release number taken from the IMGT website.
     """
 
     try:
-        return get(url_stem + 'RELEASE', verify=False).content.decode()
+        response = get(url_stem + 'RELEASE', verify=False, timeout=timeout)
+        response.raise_for_status()
+        return response.content.decode()
 
-    except:
-        raise ConnectionError("Unable to download GENE-DB release number. Please check connection.")
+    except RequestException as exc:
+        raise ConnectionError("Unable to download GENE-DB release number. Please check connection.") from exc
 
 
 def fastafy(fasta_header, fasta_seq):
@@ -238,7 +281,7 @@ def determine_loci(in_args):
         invalid = [x for x in input_loci if x not in loci_ids]
         print("Detected " + str(len(valid)) + " valid loci to download: " + ', '.join([loci_ids[x] for x in valid]))
         if invalid:
-            warnings.warn("Detected " + str(len(invalid)) + " invalid loci characters which will be ignored: " + 
+            warnings.warn("Detected " + str(len(invalid)) + " invalid loci characters which will be ignored: " +
                           ', '.join([x for x in invalid]))
 
         return valid
@@ -246,14 +289,28 @@ def determine_loci(in_args):
 
 def determine_genes(in_args, gene_types_dict, search_gene_type_dict):
     """
-    :param in_args: Dict of input CLI arguments
-    :params gene_types_dict: Dict of IMGT gene region types
-    :parmas search_gene_type_dict: Dict of region types to which the regions relate
-    :return: list of single digit characters denoting gene segments to try to download and modified input dicts
+    Determine gene segments and custom IMGT region mappings to download.
+
+    :param in_args: dict, parsed CLI arguments dictionary.
+    :param gene_types_dict: dict, mapping of gene codes to IMGT region labels.
+    :param search_gene_type_dict: dict, mapping of gene codes to IMGT gene type codes.
+    :return: tuple, gene segment codes and updated gene/search dictionaries.
     """
 
     genes_to_dl = []
-    if in_args['get_all_regions']:
+    if in_args.get('output_mode') == 'archive':
+        genes_to_dl = ['C']
+        archive_regions = [
+            ('L-PART1', 'V'),
+            ('L-PART2', 'V')
+        ]
+        for idx, (ur, sg) in enumerate(archive_regions, start=1):
+            ur_label = 'X' + str(idx)
+            genes_to_dl.append(ur_label)
+            gene_types_dict[ur_label] = [ur]
+            search_gene_type_dict[ur_label] = sg
+
+    elif in_args['get_all_regions']:
         genes_to_dl = ['L', 'V', 'D', 'J', 'C']
 
     else:
@@ -333,18 +390,12 @@ def get_specific_items(search_loci, search_genes, species_constants, basic_gene_
                     exon_fasta = ""
                     for exon in exons:
                         dl_url = imgt_url(full_gene, search_species, exon)
-                        try:
-                            reads = page_scrape(dl_url)
-                            if reads:
-                                exon_fasta += reads
-                            else:
-                                warnings.warn("No constant region exons found for: " + '/'.join(
-                                    [search_species, full_gene, exon]))
-
-                        except:
-                            warnings.warn("Failed to download individual exon IMGT/GENE-DB raw data (for " +
-                                          '/'.join([full_gene, search_species, gene_type]) +
-                                          ". Check connection/input options")
+                        reads = page_scrape(dl_url)
+                        if reads:
+                            exon_fasta += reads
+                        else:
+                            warnings.warn("No constant region exons found for: " + '/'.join(
+                                [search_species, full_gene, exon]))
 
                     assembled_fasta = concat_constants(exon_fasta, gene_type)
                     out_fasta += assembled_fasta.replace('\r', '') + '\n'
@@ -353,16 +404,10 @@ def get_specific_items(search_loci, search_genes, species_constants, basic_gene_
                 else:
                     dl_url = imgt_url(full_gene, search_species, gene_type)
 
-                    try:
-                        # ... and then download that, pulling out the FASTA sequence from amidst the HTML
-                        reads = page_scrape(dl_url)
-                        if reads:
-                            out_fasta += reads.replace('\r', '') + '\n'
-
-                    except:
-                        warnings.warn("Failed to download specific IMGT/GENE-DB raw data for " +
-                                      '/'.join([search_species, full_gene, gene_type]) +
-                                      ". Check connection/input options. \nURL = " + dl_url)
+                    # ... and then download that, pulling out the FASTA sequence from amidst the HTML
+                    reads = page_scrape(dl_url)
+                    if reads:
+                        out_fasta += reads.replace('\r', '') + '\n'
 
             # TODO filter out TRAV/DV duplicates (which get downloaded both from TRA and TRD loci calls) at this stage?
 
@@ -380,16 +425,20 @@ def imgt_url(four_char_gene, genus_species, imgt_label):
            '&species=' + genus_species + '&IMGTlabel=' + imgt_label
 
 
-def page_scrape(download_url):
+def page_scrape(download_url, timeout=DEFAULT_TIMEOUT):
     """
-    :param download_url: URL of IMGT page to try to download FASTA sequences from
-    :return: FASTA reads found on the page, if any
+    Scrape a specific subset of FASTA sequences from IMGT/GENE-DB via the corresponding GENElect URL.
+    :param download_url: str, URL of IMGT page to try to download FASTA sequences from.
+    :param timeout: int or float, request timeout in seconds.
+    :return: str or None, FASTA reads found on the page, if any.
     """
     try:
-        scrape = get(download_url, verify=False).content.decode()
-    except:
+        response = get(download_url, verify=False, timeout=timeout)
+        response.raise_for_status()
+        scrape = response.content.decode()
+    except RequestException as exc:
         raise ConnectionError("Unable to scrape page " + download_url + "\n. "
-                              "Please check internet connection and try again.")
+                              "Please check internet connection and try again.") from exc
 
     if '\n>' in scrape:
         fasta_start = scrape.index('\n>')
@@ -732,6 +781,8 @@ def concat_constants(exon_reads, exon_arrangement):
     gene_bits = coll.defaultdict(nest)
     header_bits = coll.defaultdict(nest)
     reads = exon_reads.split('>')
+
+    print(1, exon_reads, exon_arrangement)
     for r in reads:
         if r:
             header_break = r.index('\n')
@@ -740,10 +791,12 @@ def concat_constants(exon_reads, exon_arrangement):
             bits = header.split('|')
             gn = bits[1]
             ex = bits[4]
+            print('\t', gn, ex)
             if ex not in gene_bits[gn]:
                 gene_bits[gn][ex] = seq
                 header_bits[gn][ex] = bits
             else:
+                print('fuck')
                 raise IOError("Exon clash detected in " + gn + "/" + ex)
 
     # Then go through each gene and try to assemble the desired configuration of exons
@@ -845,41 +898,57 @@ constant_regions_exons = {
 
 def process_input_args(cli_args, default_species):
     """
-    :param cli_args: dict of command line arguments from argparse
-    :return: modified dictionary having sorted various provisions
+    Normalise species and mode options from parsed CLI arguments.
+
+    :param cli_args: dict, command line arguments from argparse.
+    :param default_species: str, path to species lookup table.
+    :return: dict, updated arguments dictionary with resolved species lists.
     """
-    # First sort species information
 
-    # If the common species name has been provided, check that it is present in the default list ...
+    if cli_args.get('output_mode') == 'archive':
+        cli_args['in_species'] = '*'
+        cli_args['loci'] = 'TR'
+        if not cli_args.get('out_path'):
+            cli_args['out_path'] = 'IMGTgeneDL-SupplementarySequences-nt'
+
     species_conversion = import_common_names(default_species)
+    use_common = bool(cli_args.get('common_names', False))
+    raw_species = cli_args['in_species'].strip()
 
-    named = False
-    # If common name used
-    if 'common_names' in cli_args:  # Belt and braces approach to testing if variable present, works on more platforms
-        if cli_args['common_names']:
-
-            if cli_args['in_species'].upper() in species_conversion:
-                cli_args['species'] = species_conversion[cli_args['in_species'].upper()]
-                cli_args['common_name'] = cli_args['in_species'].upper()
+    if raw_species == '*':
+        species_list = list(species_conversion.values())
+        common_names_list = list(species_conversion.keys())
+    else:
+        input_species = [x.strip() for x in raw_species.split(',') if x.strip()]
+        if not input_species:
+            raise IOError("No valid species provided in --in_species.")
+        species_list = []
+        common_names_list = []
+        reverse_map = {v.upper(): k for k, v in species_conversion.items()}
+        for species in input_species:
+            if use_common:
+                key = species.upper()
+                if key in species_conversion:
+                    species_list.append(species_conversion[key])
+                    common_names_list.append(key)
+                else:
+                    raise IOError("Common name input mode selected (-n) but species '" + key +
+                                  "' not in species file. Please check naming/file (" + default_species + ").")
             else:
-                raise IOError("Common name input mode selected (-n) but species '" + cli_args['species'].upper() +
-                              "' not in species file. Please check naming/file (" + default_species + ").")
+                if '+' not in species:
+                    raise IOError("Error in input species name: '+' characters expected (for non-common names).")
+                key = species.upper()
+                if key in reverse_map:
+                    common = reverse_map[key]
+                    species_list.append(species_conversion[common])
+                    common_names_list.append(common)
+                else:
+                    raise IOError("Species '" + species + "' not found in species file (" + default_species + ").")
 
-            named = True
-
-    # Otherwise, scientific name must be used
-    if not named:
-        if '+' not in cli_args['in_species']:
-            raise IOError("Error in input species name: '+' characters expected (for non-common names).")
-        else:
-            if cli_args['in_species'].upper() in [x.upper() for x in species_conversion.values()]:
-                search = [x for x in species_conversion if
-                          species_conversion[x].upper() == cli_args['in_species'].upper()][0]
-                cli_args['species'] = species_conversion[search]
-                cli_args['common_name'] = search
-
-    # Determine what users want to download
-    # if cli_args['output_mode'] == 'simple':
+    cli_args['species_list'] = species_list
+    cli_args['common_names_list'] = common_names_list
+    cli_args['species'] = species_list[0]
+    cli_args['common_name'] = common_names_list[0]
 
     # Stitchr mode requires all loci/all regions be downloaded
     if cli_args['output_mode'] == 'stitchr':
@@ -896,10 +965,33 @@ def main():
 
     # Sort input/output file details
     pkg_files = importlib_resources.files("IMGTgeneDL")
-    c_region_variants_file = str(pkg_files / 'c-region-variant-configs.tsv')
+    c_region_variants_path = str(pkg_files / 'c-region-variant-configs.tsv')
     default_species_path = str(pkg_files / 'species.tsv')
     input_args = process_input_args(vars(args()), default_species_path)
 
+    # Check first if 'species' mode requested...
+    if input_args['output_mode'] == 'species':
+        if not input_args.get('all_fasta') or not input_args.get('archive_fasta'):
+            raise IOError("Species mode (-m species) requires both --all_fasta and --archive_fasta.")
+
+        from . import species_check
+        out_path = species_check.run_species_check(
+            all_fasta=input_args['all_fasta'],
+            archive_fasta=input_args['archive_fasta'],
+            species_tsv=default_species_path,
+            out_file=input_args.get('out_path'),
+        )
+        exit()
+
+    # ... or if any of the print flags were selected
+    elif input_args['print_species']:
+        print(format_tsv_table(default_species_path))
+        sys.exit()
+    elif input_args['print_c_variants']:
+        print(format_tsv_table(c_region_variants_path))
+        sys.exit()
+
+    # Otherwise, proceed as normal
     with warnings.catch_warnings(record=True) as warnings_list:
         warnings.simplefilter("always")
 
@@ -909,28 +1001,42 @@ def main():
             download_genedb(url, out_path)
 
         else:
-
-            # Determine which loci and gene segments to get
-            constant_regions = get_species_specific_constants(input_args['species'],
-                                                              constant_regions_exons,
-                                                              c_region_variants_file)
-
             loci = determine_loci(input_args)
             genes, default_gene_types, search_gene_dict = determine_genes(input_args, default_gene_types,
                                                                           search_gene_dict)
-            out_path = name_out_file(input_args, [input_args['species'], ''.join(loci), ''.join(genes)])
+            species_pairs = list(zip(input_args['species_list'], input_args['common_names_list']))
+            multi_species = len(species_pairs) > 1
 
-            # Then scrape IMGT for those sections
-            compiled_sequences = get_specific_items(loci, genes, constant_regions,
-                                                    default_gene_types, input_args['species'])
-
-            # Determine the appropriate output format, with the default being a 'simple' output list
             if input_args['output_mode'] == 'simple':
+                suffix_parts = (['multi-species'] if multi_species else [input_args['species']]) + \
+                               [''.join(loci), ''.join(genes)]
+                out_path = name_out_file(input_args, suffix_parts)
+                compiled_chunks = []
+                for sp, _ in species_pairs:
+                    const_exons = get_species_specific_constants(sp, copy.deepcopy(constant_regions_exons),
+                                                                 c_region_variants_path)
+                    compiled_chunks.append(get_specific_items(loci, genes, const_exons, default_gene_types, sp))
                 with open(out_path, 'w') as out_file:
-                    out_file.write(compiled_sequences)
+                    out_file.write(''.join(compiled_chunks))
 
-            # Alternatively output in the appropriate format for Stitchr
+            elif input_args['output_mode'] == 'archive':
+                out_path = name_out_file(input_args, ['archive'])
+                compiled_chunks = []
+                for sp, _ in species_pairs:
+                    const_exons = get_species_specific_constants(sp, copy.deepcopy(constant_regions_exons),
+                                                                 c_region_variants_path)
+                    compiled_chunks.append(get_specific_items(loci, genes, const_exons, default_gene_types, sp))
+                with open(out_path, 'w') as out_file:
+                    out_file.write(''.join(compiled_chunks))
+
             elif input_args['output_mode'] == 'stitchr':
+                if multi_species:
+                    raise IOError("Stitchr output mode (-m stitchr) only supports a single species.")
+                const_exons = get_species_specific_constants(input_args['species'],
+                                                             copy.deepcopy(constant_regions_exons),
+                                                             c_region_variants_path)
+                compiled_sequences = get_specific_items(loci, genes, const_exons, default_gene_types,
+                                                        input_args['species'])
                 stitchr_dir = output_stitchr_format(input_args, compiled_sequences)
 
             else:
@@ -942,8 +1048,10 @@ def main():
                               'certificate' not in str(warnings_list[x].message)])
     warnings_file_suffix = 'IMGTgeneDLwarnings.txt'
 
-    if input_args['output_mode'] == 'stitchr':
+    if input_args['output_mode'] == 'stitchr' and stitchr_dir:
         warnings_file = stitchr_dir + warnings_file_suffix
+    elif input_args['output_mode'] == 'stitchr':
+        warnings_file = warnings_file_suffix
     else:
         warnings_file = out_path.replace('.fasta', '_' + warnings_file_suffix)
 
