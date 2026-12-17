@@ -20,7 +20,7 @@ This version has primarily been tested on Python 3.14. It requires Python >3.9.
 ```bash
 pip install IMGTgeneDL
 ```
-e
+
 ### Download specific gene types
 
 The primary way this package is intended to be used is to tell it the species, loci, and sequence types that you want. This will be downloaded and saved to a file named with the dat, the [IMGT release](http://www.imgt.org/download/GENE-DB/RELEASE) used, and details of the combination of parameters searched for (unless overriden with the `-o / --out_path` flag).
@@ -85,7 +85,7 @@ IMGTgeneDL -n -s mouse -j -L D
 
 #### Downloading any IMGT sequence type
 
-IMGT genes are annotated with a large number of other sequence features that advanced users may wish to download, in addition to the basic coding features the flags described above. To download these users can make use of the `-d / --get_d` command line input, with multiple regions able to be requested, separated by commas, with any apostrophes escaped with a backslash. As all fields need to relate to a V/D/J/C gene, these must also be specified, after an '=' symbol. For example:
+IMGT genes are annotated with a large number of other sequence features that advanced users may wish to download, in addition to the basic coding features the flags described above. To download these users can make use of the `-x / --get_x` command line input, with multiple regions able to be requested, separated by commas, with any apostrophes escaped with a backslash. As all fields need to relate to a V/D/J/C gene, these must also be specified, after an '=' symbol. For example:
 
 ```bash
 # Download human TRBJ recombination signals
@@ -153,7 +153,7 @@ Also note that `stitchr` mode will filter out any FASTA reads containing ambiguo
 
 #### `archive` mode
 
-Archive mode provides a way to bank some additional sequence features that are required for full-length TCR expression, but which are not shared in the static IMGT/GENE-DB FASTAs released via [the IMGT download page](https://imgt.org/download/GENE-DB/) (obtainable via `IMGTgeneDL -a`). Specifically it downloads the individual leader regions (L-PART1 and L-PART2), and combined TCR constant regions - which are used by tools like [`stitchr`](https://github.com/JamieHeather/stitchr/) and [`autodcr`](https://github.com/JamieHeather/autoDCR/) for more complete cDNA sequence production or annotation - with a view to improving archiving efforts (like [`genedb-releases`](https://github.com/JamieHeather/genedb-releases/)).
+Archive mode provides a way to bank some additional sequence features that are required for full-length TCR expression, but which are not shared in the static IMGT/GENE-DB FASTAs released via [the IMGT download page](https://imgt.org/download/GENE-DB/) (obtainable via `IMGTgeneDL -a`). Specifically it downloads the individual leader regions (L-PART1 and L-PART2), and combined TCR constant regions - which are used by tools like [`stitchr`](https://github.com/JamieHeather/stitchr/) and [`autodcr`](https://github.com/JamieHeather/autoDCR/) for more complete cDNA sequence production or annotation - with a view to improving archiving efforts (e.g. [`genedb-releases`](https://github.com/JamieHeather/genedb-releases/)).
 
 It is run like so, without any additional parameters:
 
