@@ -782,7 +782,6 @@ def concat_constants(exon_reads, exon_arrangement):
     header_bits = coll.defaultdict(nest)
     reads = exon_reads.split('>')
 
-    print(1, exon_reads, exon_arrangement)
     for r in reads:
         if r:
             header_break = r.index('\n')
@@ -791,12 +790,11 @@ def concat_constants(exon_reads, exon_arrangement):
             bits = header.split('|')
             gn = bits[1]
             ex = bits[4]
-            print('\t', gn, ex)
+
             if ex not in gene_bits[gn]:
                 gene_bits[gn][ex] = seq
                 header_bits[gn][ex] = bits
             else:
-                print('fuck')
                 raise IOError("Exon clash detected in " + gn + "/" + ex)
 
     # Then go through each gene and try to assemble the desired configuration of exons
