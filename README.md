@@ -1,6 +1,6 @@
 # `IMGTgeneDL`
 
-## 0.7.0
+## 0.7.1
 ##### Jamie Heather | Last updated: 2026-12
 
 This tool provides an alternative way to access TCR and IG genes stored in [IMGT/GENE-DB](http://www.imgt.org/genedb/) via the command-line, aiming to:
