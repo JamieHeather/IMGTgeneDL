@@ -69,7 +69,8 @@ def args():
                              'e.g. \'L-PART1+L-PART2=V,J-RS=J\'. See README.')
 
     parser.add_argument('-L', '--loci', required=False, type=str, default='AB',
-                        help='Loci to download, as characters/strings (ABGD). Default = \'AB\'.')
+                        help='TR or IG loci to download, as characters/strings. '
+                             'Use characters (ABGDHKL) or TR/IG/ALL. Default = \'AB\'.')
 
     parser.add_argument('-o', '--out_path', required=False, type=str,
                         help='File name for writing out to, overwriting default auto-generated name.')
@@ -94,6 +95,14 @@ def args():
                         help="Path to '-a' FASTA file for '-m species' mode.")
     parser.add_argument('--archive_fasta', required=False, type=str,
                         help="Path to '-m archive' FASTA file for '-m species' mode.")
+
+    parser.add_argument('-f', '--functionality', required=False, type=str, default='ALL',
+                        help='Comma-delimited IMGT functionality codes to retain (F, ORF, P) or ALL. '
+                             'Default = \'ALL\'.')
+    parser.add_argument('-f5', '--filter_5p_partial', action='store_true', required=False, default=False,
+                        help='Filter out FASTA records marked as partial in 5\'.')
+    parser.add_argument('-f3', '--filter_3p_partial', action='store_true', required=False, default=False,
+                        help='Filter out FASTA records marked as partial in 3\'.')
 
     parser.add_argument('-pc', '--print_c_variants', action='store_true', required=False, default=False,
                         help='Print the contents of the "c-region-variant-configs.tsv" file.')
@@ -155,8 +164,6 @@ def readfa(fp):
             yield name, ''.join(seqs)  # yield a fasta record
             if not last:
                 break
-
-import csv
 
 
 def format_tsv_table(tsv_path):
@@ -270,9 +277,17 @@ def determine_loci(in_args):
     :return: list of single digit characters denoting (valid) loci to search for
     """
 
-    if in_args['loci'] == 'TR':
-        print("All TR loci option detected.")
+    if in_args['loci'].upper() in ('ALL', '*'):
+        print("All TR + IG loci option detected.")
         return list(loci_ids.keys())
+
+    elif in_args['loci'].upper() in ('TR', 'TCR'):
+        print("All TR loci option detected.")
+        return ['A', 'B', 'G', 'D']
+
+    elif in_args['loci'].upper() in ('IG', 'BCR'):
+        print("All IG loci option detected.")
+        return ['H', 'K', 'L']
 
     else:
         input_loci = [x.upper() for x in in_args['loci']]
@@ -360,51 +375,35 @@ def get_specific_items(search_loci, search_genes, species_constants, basic_gene_
 
     # Loop through all relevant input
     for locus in search_loci:
-
-        # Add the species/locus-specific combination of possible known constant configs to the basic gene type list
-        gene_types = basic_gene_types
-        gene_types['C'] = species_constants['TR' + locus + 'C']
-
         for gene in search_genes:
+            search_gene = search_gene_dict[gene]
 
-            for gene_type in gene_types[gene]:
+            if search_gene == 'D' and locus not in ['B', 'D', 'H']:
+                warnings.warn("D region sequences have been requested for a locus that doesn't have them: " + locus
+                              + ". Ignoring and continuing with request. ")
+                continue
 
-                # Use these fields to populate the URL...
+            if search_gene == 'C':
+                for query_gene, output_label, exon_configs in get_c_gene_targets(locus, species_constants):
+                    for gene_type in exon_configs:
+                        exon_fasta = ""
+                        for exon in gene_type.split('+'):
+                            dl_url = imgt_url(query_gene, search_species, exon)
+                            reads = page_scrape(dl_url)
+                            if reads:
+                                exon_fasta += reads
+                            else:
+                                warnings.warn("No constant region exons found for: " + '/'.join(
+                                    [search_species, query_gene, exon]))
 
-                # First determine what gene type a given region refers to
-                search_gene = search_gene_dict[gene]
-
-                # Skip D gene search for those loci which don't have any
-                if search_gene == 'D' and locus not in ['B', 'D']:
-                    warnings.warn("D region sequences have been requested for a locus that doesn't have them: " + locus
-                                  + ". Ignoring and continuing with request. ")
-                    continue
-
-                full_gene = 'TR' + locus + search_gene
-
-                # If looking for constant regions, download each exon individually and compile into full sequences
-                # (As currently using EX1+EX2...etc attempts fail for constants with exons from different accessions)
-                if search_gene == 'C':
-
-                    exons = gene_type.split('+')
-                    exon_fasta = ""
-                    for exon in exons:
-                        dl_url = imgt_url(full_gene, search_species, exon)
-                        reads = page_scrape(dl_url)
-                        if reads:
-                            exon_fasta += reads
-                        else:
-                            warnings.warn("No constant region exons found for: " + '/'.join(
-                                [search_species, full_gene, exon]))
-
-                    assembled_fasta = concat_constants(exon_fasta, gene_type)
-                    out_fasta += assembled_fasta.replace('\r', '') + '\n'
-
-                # Otherwise try to download the full gene region
-                else:
+                        assembled_fasta = concat_constants(exon_fasta, gene_type,
+                                                           is_membranous=output_label.endswith('_M'))
+                        if assembled_fasta:
+                            out_fasta += assembled_fasta.replace('\r', '') + '\n'
+            else:
+                full_gene = mol_prefix[locus] + locus + search_gene
+                for gene_type in basic_gene_types[gene]:
                     dl_url = imgt_url(full_gene, search_species, gene_type)
-
-                    # ... and then download that, pulling out the FASTA sequence from amidst the HTML
                     reads = page_scrape(dl_url)
                     if reads:
                         out_fasta += reads.replace('\r', '') + '\n'
@@ -611,7 +610,7 @@ def output_stitchr_format(cli_args, fasta_str):
 
             # ... and only if they have at least some of each type of read for that locus
             if len(region_counts[loc]) >= 4:
-                with open(out_dir + 'TR' + loc + '.fasta', 'w') as output_file:
+                with open(out_dir + mol_prefix[loc] + loc + '.fasta', 'w') as output_file:
                     output_file.write(out_strs[loc])
             else:
                 warnings.warn("Warning: less than the complete number of sequence types (L/V/J/C) detected for "
@@ -770,10 +769,11 @@ def translate(seq):
     return protein
 
 
-def concat_constants(exon_reads, exon_arrangement):
+def concat_constants(exon_reads, exon_arrangement, is_membranous=False):
     """
     :param exon_reads: str of all extracted reads for the individual exons
     :param exon_arrangement: str of expected configuration of the exons in the final spliced constant region
+    :param is_membranous: bool of whether or not the requested C region is a membrane-bound IGH form
     :return: str of fasta of the assembled full spliced constant regions
     """
 
@@ -811,24 +811,25 @@ def concat_constants(exon_reads, exon_arrangement):
                 incomplete = True
 
         if not incomplete:
-            # If it made it this far, then the complete sequence has been made - so we can make the appropriate header
             accessions = ','.join(list(set([header_bits[g][y][0] for y in header_bits[g]])))
             functionality = ','.join(list(set([header_bits[g][y][3] for y in header_bits[g]])))
-            rebuilt_exons = '+'.join([header_bits[g][y][4] for y in header_bits[g]])
+            rebuilt_exons = '+'.join([header_bits[g][x][4] for x in goal])
 
             if rebuilt_exons != exon_arrangement:
                 raise IOError("Exon configuration not correct for " + g + ": " + rebuilt_exons)
             len_str = str(len(gene_seq))
 
-            # We also need to tweak the gene identifier for non-standard exon configurations, to prevent duplicates
-            suffix = ''
-            if exon_arrangement not in [x[0] for x in constant_regions_exons.values()]:
-                suffix = exon_arrangement
-                for substr in ['EX1', 'EX2', 'EX3', 'EX4', '+', 'UTR']:
-                    suffix = suffix.replace(substr, '')
-                suffix = '_' + suffix
+            suffix = '_M' if is_membranous else ''
+            if not is_membranous and exon_arrangement not in [x[0] for x in constant_regions_exons.values()]:
+                alt = exon_arrangement
+                for substr in ['EX1', 'EX2', 'EX3', 'EX4', 'CH1', 'CH2', 'CH3', 'CH4', 'H1', 'H2', 'H3', 'H4', 'H-CH2',
+                               'H', 'M1', 'M2', 'M', 'CL', '+', 'UTR']:
+                    alt = alt.replace(substr, '')
+                if alt:
+                    suffix = '_' + alt
 
-            out_header = '|'.join([accessions, g + suffix, header_bits[g]['EX1'][2], functionality, exon_arrangement,
+            species_field = header_bits[g][goal[0]][2]
+            out_header = '|'.join([accessions, g + suffix, species_field, functionality, exon_arrangement,
                                    '?', len_str + ' nt', '?', ' ', ' ', ' ', ' ', len_str + '+0=' + len_str, ' ', ' '])
             out_fasta += fastafy(out_header, gene_seq.replace('\r', ''))
 
@@ -843,14 +844,28 @@ imgt_fields = {
     'gene': 1,
     'species': 2,
     'functionality': 3,
-    'length': 6
+    'length': 6,
+    'partiality': 13
 }
 
 loci_ids = {
     'A': 'alpha',
     'B': 'beta',
     'G': 'gamma',
-    'D': 'delta'
+    'D': 'delta',
+    'H': 'heavy',
+    'L': 'lambda',
+    'K': 'kappa'
+}
+
+mol_prefix = {
+    'A': 'TR',
+    'B': 'TR',
+    'G': 'TR',
+    'D': 'TR',
+    'H': 'IG',
+    'L': 'IG',
+    'K': 'IG'
 }
 
 codons = {'AAA': 'K', 'AAC': 'N', 'AAG': 'K', 'AAT': 'N',
@@ -890,7 +905,27 @@ constant_regions_exons = {
     'TRAC': ['EX1+EX2+EX3+EX4UTR'],
     'TRBC': ['EX1+EX2+EX3+EX4'],
     'TRGC': ['EX1+EX2+EX3'],
-    'TRDC': ['EX1+EX2+EX3+EX4UTR']
+    'TRDC': ['EX1+EX2+EX3+EX4UTR'],
+    'IGHM': ['CH1+CH2+CH3+CH4'],
+    'IGHD': ['CH1+H1+H2+CH2+CH3'],
+    'IGHA1': ['CH1+H-CH2+CH3'],
+    'IGHA2': ['CH1+H-CH2+CH3'],
+    'IGHG1': ['CH1+H+CH2+CH3'],
+    'IGHG2': ['CH1+H+CH2+CH3'],
+    'IGHG3': ['CH1+H1+H2+H3+H4+CH2+CH3'],
+    'IGHG4': ['CH1+H+CH2+CH3'],
+    'IGHE': ['CH1+CH2+CH3+CH4'],
+    'IGHM_M': ['CH1+CH2+CH3+CH4+M1+M2'],
+    'IGHD_M': ['CH1+H1+H2+CH2+CH3+M1+M2'],
+    'IGHA1_M': ['CH1+H+CH2+CH3+M'],
+    'IGHA2_M': ['CH1+H+CH2+CH3+M'],
+    'IGHG1_M': ['CH1+H+CH2+CH3+M1+M2'],
+    'IGHG2_M': ['CH1+H+CH2+CH3+M1+M2'],
+    'IGHG3_M': ['CH1+H1+H2+H3+H4+CH2+CH3+M1+M2'],
+    'IGHG4_M': ['CH1+H+CH2+CH3+M1+M2'],
+    'IGHE_M': ['CH1+CH2+CH3+CH4+M1+M2'],
+    'IGKC': ['CL'],
+    'IGLC': ['CL']
 }
 
 
@@ -905,7 +940,7 @@ def process_input_args(cli_args, default_species):
 
     if cli_args.get('output_mode') == 'archive':
         cli_args['in_species'] = '*'
-        cli_args['loci'] = 'TR'
+        cli_args['loci'] = 'ALL'
         if not cli_args.get('out_path'):
             cli_args['out_path'] = 'IMGTgeneDL-SupplementarySequences-nt'
 
@@ -954,7 +989,79 @@ def process_input_args(cli_args, default_species):
         cli_args['get_all_regions'] = True
         cli_args['loci'] = 'TR'
 
+    raw_func = cli_args.get('functionality', 'ALL').upper().strip()
+    if raw_func in ('ALL', '*'):
+        cli_args['functionality_filter'] = None
+    else:
+        allowed = {'F', 'ORF', 'P'}
+        chosen = {x.strip() for x in raw_func.split(',') if x.strip()}
+        invalid = chosen - allowed
+        if invalid or not chosen:
+            raise IOError("Invalid --functionality value(s): " + raw_func +
+                          ". Use comma-delimited F, ORF, P, or ALL.")
+        cli_args['functionality_filter'] = chosen
+
     return cli_args
+
+
+def filter_fasta_records(fasta_str, allowed_func=None, filter_5p=False, filter_3p=False):
+    """
+    Filter FASTA records by IMGT functionality and 5'/3' partiality, logging dropped entries.
+
+    :param fasta_str: str, concatenated FASTA text.
+    :param allowed_func: set or None, permitted functionality codes ('F', 'ORF', 'P'), or None for all.
+    :param filter_5p: bool, drop records marked partial in 5'.
+    :param filter_3p: bool, drop records marked partial in 3'.
+    :return: str, filtered FASTA text.
+    """
+    if allowed_func is None and not filter_5p and not filter_3p:
+        return fasta_str
+
+    kept = []
+    for record in fasta_str.split('>')[1:]:
+        if '\n' not in record:
+            continue
+        header, _ = record.split('\n', 1)
+        fields = header.split('|')
+        gene = fields[1] if len(fields) > 1 else header
+
+        if allowed_func is not None and len(fields) > imgt_fields['functionality']:
+            func_raw = fields[imgt_fields['functionality']]
+            func_clean = re.sub(r'[\[\]()]', '', func_raw).strip().upper()
+            if func_clean not in allowed_func:
+                warnings.warn("Filtered out " + gene + " due to functionality: " + func_raw)
+                continue
+
+        if (filter_5p or filter_3p) and len(fields) > imgt_fields['partiality']:
+            partial_str = fields[imgt_fields['partiality']].lower()
+            if filter_5p and "5'" in partial_str:
+                warnings.warn("Filtered out " + gene + " due to 5' partiality: " + fields[imgt_fields['partiality']])
+                continue
+            if filter_3p and "3'" in partial_str:
+                warnings.warn("Filtered out " + gene + " due to 3' partiality: " + fields[imgt_fields['partiality']])
+                continue
+
+        kept.append('>' + record)
+
+    return ''.join(kept)
+
+
+def get_c_gene_targets(locus, species_constants):
+    """
+    Return list of (imgt_gene_name, output_gene_label, exon_configs) for constant regions at a locus.
+
+    :param locus: str, single-letter locus code (e.g. 'A', 'B', 'G', 'D', 'H', 'K', 'L').
+    :param species_constants: dict, mapping constant gene names to lists of exon arrangements.
+    :return: list, tuples of (query_gene, output_label, exon_config_list).
+    """
+    if locus == 'H':
+        return [
+            (gene_key.split('_')[0], gene_key, exons)
+            for gene_key, exons in species_constants.items()
+            if gene_key.startswith('IGH')
+        ]
+    const_key = mol_prefix[locus] + locus + 'C'
+    return [(const_key, const_key, species_constants[const_key])]
 
 
 def main():
@@ -1014,8 +1121,15 @@ def main():
                     const_exons = get_species_specific_constants(sp, copy.deepcopy(constant_regions_exons),
                                                                  c_region_variants_path)
                     compiled_chunks.append(get_specific_items(loci, genes, const_exons, default_gene_types, sp))
+
+                compiled_fasta = filter_fasta_records(
+                    ''.join(compiled_chunks),
+                    allowed_func=input_args['functionality_filter'],
+                    filter_5p=input_args['filter_5p_partial'],
+                    filter_3p=input_args['filter_3p_partial'],
+                )
                 with open(out_path, 'w') as out_file:
-                    out_file.write(''.join(compiled_chunks))
+                    out_file.write(compiled_fasta)
 
             elif input_args['output_mode'] == 'archive':
                 out_path = name_out_file(input_args, ['archive'])
@@ -1024,8 +1138,15 @@ def main():
                     const_exons = get_species_specific_constants(sp, copy.deepcopy(constant_regions_exons),
                                                                  c_region_variants_path)
                     compiled_chunks.append(get_specific_items(loci, genes, const_exons, default_gene_types, sp))
+
+                compiled_fasta = filter_fasta_records(
+                    ''.join(compiled_chunks),
+                    allowed_func=input_args['functionality_filter'],
+                    filter_5p=input_args['filter_5p_partial'],
+                    filter_3p=input_args['filter_3p_partial'],
+                )
                 with open(out_path, 'w') as out_file:
-                    out_file.write(''.join(compiled_chunks))
+                    out_file.write(compiled_fasta)
 
             elif input_args['output_mode'] == 'stitchr':
                 if multi_species:
@@ -1035,6 +1156,13 @@ def main():
                                                              c_region_variants_path)
                 compiled_sequences = get_specific_items(loci, genes, const_exons, default_gene_types,
                                                         input_args['species'])
+
+                compiled_sequences = filter_fasta_records(
+                    compiled_sequences,
+                    allowed_func=input_args['functionality_filter'],
+                    filter_5p=input_args['filter_5p_partial'],
+                    filter_3p=input_args['filter_3p_partial'],
+                )
                 stitchr_dir = output_stitchr_format(input_args, compiled_sequences)
 
             else:

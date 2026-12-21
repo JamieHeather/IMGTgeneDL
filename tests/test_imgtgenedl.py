@@ -162,7 +162,7 @@ def test_process_input_args_single_multi_and_wildcard(sample_species_tsv):
         sample_species_tsv,
     )
     assert wildcard["in_species"] == "*"
-    assert wildcard["loci"] == "TR"
+    assert wildcard["loci"] == "ALL"
     assert wildcard["out_path"] == "IMGTgeneDL-SupplementarySequences-nt"
     assert len(wildcard["species_list"]) == 3
 
@@ -486,7 +486,8 @@ def test_species_check_normalisation_loci_features_and_tiers(tmp_path, sample_sp
     assert species_check.target_loci("TRBV1*01") == ["B"]
     assert species_check.target_loci("TRGJ1*01") == ["G"]
     assert species_check.target_loci("TRDD1*01") == ["D"]
-    assert species_check.target_loci("IGHV1*01") == []
+    assert species_check.target_loci("IGHV1*01") == ["H"]
+    assert species_check.target_loci("FAKE*01") == []
 
     assert species_check.classify_tier({"L1", "L2", "V", "J", "C"}) == "✔"
     assert species_check.classify_tier({"V"}) == "~"
@@ -518,10 +519,10 @@ def test_species_check_normalisation_loci_features_and_tiers(tmp_path, sample_sp
     assert written == str(out_tsv)
 
     rows = out_tsv.read_text(encoding="utf-8").splitlines()
-    assert rows[0] == "Common Name\tGenus species\tTRA\tTRB\tTRG\tTRD"
+    assert rows[0] == "Common Name\tGenus species\tTRA\tTRB\tTRG\tTRD\tIGH\tIGK\tIGL"
     by_species = {r.split("\t")[1]: r.split("\t") for r in rows[1:]}
-    assert by_species["Bos+taurus"] == ["~!TBD!~", "Bos+taurus", "✔", "X", "X", "X"]
-    assert by_species["Novel+species"] == ["~!TBD!~", "Novel+species", "X", "~", "X", "X"]
+    assert by_species["Bos+taurus"] == ["~!TBD!~", "Bos+taurus", "✔", "X", "X", "X", "X", "X", "X"]
+    assert by_species["Novel+species"] == ["~!TBD!~", "Novel+species", "X", "~", "X", "X", "X", "X", "X"]
 
 
 def test_species_check_cli_entry_point(tmp_path):
@@ -535,3 +536,132 @@ def test_species_check_cli_entry_point(tmp_path):
     species_check.main(["-a", str(all_fa), "-m", str(arch_fa), "-o", str(out_fa)])
     assert out_fa.is_file()
     assert "Homo+sapiens\tX\t~\tX\tX" in out_fa.read_text(encoding="utf-8")
+
+def test_args_and_process_input_args_v080_filters(monkeypatch, tmp_path):
+    """Test -f/--functionality, -f5/--filter_5p_partial, -f3/--filter_3p_partial, and IG loci."""
+    sp_file = tmp_path / "species.tsv"
+    sp_file.write_text("Common Name\tGenus species\nHUMAN\tHomo+sapiens\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["IMGTgeneDL.py", "-L", "IG", "-f", "f,orf", "-f5", "-f3"],
+    )
+    parsed = vars(igd.args())
+    assert parsed["loci"] == "IG"
+    assert parsed["functionality"] == "f,orf"
+    assert parsed["filter_5p_partial"] is True
+    assert parsed["filter_3p_partial"] is True
+
+    processed = igd.process_input_args(parsed, str(sp_file))
+    assert processed["functionality_filter"] == {"F", "ORF"}
+
+    all_cfg = igd.process_input_args(
+        {"in_species": "HUMAN", "common_names": True, "output_mode": "simple", "functionality": "ALL"},
+        str(sp_file),
+    )
+    assert all_cfg["functionality_filter"] is None
+
+    with pytest.raises(IOError):
+        igd.process_input_args(
+            {"in_species": "HUMAN", "common_names": True, "output_mode": "simple", "functionality": "F,BOGUS"},
+            str(sp_file),
+        )
+
+
+def test_determine_loci_tr_ig_and_all():
+    """Test TR, IG, and ALL locus expansions."""
+    assert igd.determine_loci({"loci": "TR"}) == ["A", "B", "G", "D"]
+    assert igd.determine_loci({"loci": "IG"}) == ["H", "K", "L"]
+    assert igd.determine_loci({"loci": "ALL"}) == list(igd.loci_ids.keys())
+
+
+def test_filter_fasta_records_functionality_and_partiality():
+    """Test functionality stripping/filtering, 5'/3' partial filtering, and warning logs."""
+    fasta = (
+        ">A1|IGHV1-2*01|Homo sapiens|(F)|V-REGION|||||||||partial in 5'|\nATGC\n"
+        ">A2|IGHV1-3*01|Homo sapiens|[ORF]|V-REGION|||||||||partial in 3'|\nATGC\n"
+        ">A3|IGHV1-4*01|Homo sapiens|P|V-REGION|||||||||partial in 5' and in 3'|\nATGC\n"
+        ">A4|IGHV1-5*01|Homo sapiens|F|V-REGION||||||||||\nATGC\n"
+    )
+
+    with pytest.warns(UserWarning) as rec_func:
+        filtered_func = igd.filter_fasta_records(fasta, allowed_func={"F", "ORF"})
+    assert ">A4|IGHV1-5*01" in filtered_func
+    assert ">A1|IGHV1-2*01" in filtered_func
+    assert ">A2|IGHV1-3*01" in filtered_func
+    assert ">A3|IGHV1-4*01" not in filtered_func
+    assert any("IGHV1-4*01" in str(w.message) and "functionality" in str(w.message) for w in rec_func)
+
+    with pytest.warns(UserWarning) as rec_5p:
+        filtered_5p = igd.filter_fasta_records(fasta, filter_5p=True)
+    assert ">A1|IGHV1-2*01" not in filtered_5p
+    assert ">A3|IGHV1-4*01" not in filtered_5p
+    assert ">A2|IGHV1-3*01" in filtered_5p
+    assert ">A4|IGHV1-5*01" in filtered_5p
+    assert any("IGHV1-2*01" in str(w.message) and "5'" in str(w.message) for w in rec_5p)
+
+    with pytest.warns(UserWarning) as rec_3p:
+        filtered_3p = igd.filter_fasta_records(fasta, filter_3p=True)
+    assert ">A2|IGHV1-3*01" not in filtered_3p
+    assert ">A3|IGHV1-4*01" not in filtered_3p
+    assert ">A1|IGHV1-2*01" in filtered_3p
+    assert ">A4|IGHV1-5*01" in filtered_3p
+    assert any("IGHV1-3*01" in str(w.message) and "3'" in str(w.message) for w in rec_3p)
+
+
+def test_igh_constant_targets_and_membranous_concat():
+    """Test IGH constant target expansion and _M suffix assembly without hardcoded EX1."""
+    const_map = {
+        "TRAC": ["EX1+EX2+EX3+EX4UTR"],
+        "IGHM": ["CH1+CH2"],
+        "IGHM_M": ["CH1+CH2+M1"],
+        "IGKC": ["CL"],
+    }
+    targets = igd.get_c_gene_targets("H", const_map)
+    assert ("IGHM", "IGHM", ["CH1+CH2"]) in targets
+    assert ("IGHM", "IGHM_M", ["CH1+CH2+M1"]) in targets
+
+    exon_reads = (
+        ">M1|IGHM|Homo sapiens|F|CH1|\nATGCGT\n"
+        ">M2|IGHM|Homo sapiens|F|CH2|\nTAA\n"
+    )
+    assembled = igd.concat_constants(exon_reads, "CH1+CH2", is_membranous=True)
+    header, seq = assembled.splitlines()
+    parts = header[1:].split("|")
+    assert parts[1] == "IGHM_M"
+    assert parts[2] == "Homo sapiens"
+    assert seq == "ATGCGTTAA"
+
+    with patch.object(igd, "page_scrape", return_value=">M1|IGHM|Homo sapiens|F|CH1|\nATGCGT\n"):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            out = igd.get_specific_items(["H"], ["C"], {"IGHM": ["CH1"]}, copy.deepcopy(igd.default_gene_types), "Homo+sapiens")
+    assert ">M1|IGHM|" in out
+
+
+def test_species_check_ig_loci_and_features(tmp_path):
+    """Test species_check target_loci and CH/CL archive feature detection."""
+    assert species_check.target_loci("IGHV1-2*01") == ["H"]
+    assert species_check.target_loci("IGKV1-5*01") == ["K"]
+    assert species_check.target_loci("IGLV1-40*01") == ["L"]
+
+    all_fa = tmp_path / "all_ig.fa"
+    arch_fa = tmp_path / "arch_ig.fa"
+    out_tsv = tmp_path / "ig_species.tsv"
+
+    all_fa.write_text(
+        ">1|IGHV1-2*01|Homo sapiens|F|V-REGION||100 nt|\nATGC\n"
+        ">2|IGHJ1*01|Homo sapiens|F|J-REGION||50 nt|\nATGC\n",
+        encoding="utf-8",
+    )
+    arch_fa.write_text(
+        ">3|IGHV1-2*01|Homo sapiens|F|L-PART1||40 nt|\nATGC\n"
+        ">4|IGHV1-2*01|Homo sapiens|F|L-PART2||30 nt|\nATGC\n"
+        ">5|IGHM|Homo sapiens|F|CH1+CH2+CH3+CH4||300 nt|\nATGC\n",
+        encoding="utf-8",
+    )
+
+    species_check.run_species_check(str(all_fa), str(arch_fa), out_file=str(out_tsv))
+    rows = out_tsv.read_text(encoding="utf-8").splitlines()
+    assert rows[0] == "Common Name\tGenus species\tTRA\tTRB\tTRG\tTRD\tIGH\tIGK\tIGL"
+    assert rows[1] == "~!TBD!~\tHomo+sapiens\tX\tX\tX\tX\t✔\tX\tX"
