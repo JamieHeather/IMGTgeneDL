@@ -12,8 +12,8 @@ import datetime
 import os
 
 
-LOCUS_CODES = ['A', 'B', 'G', 'D']
-LOCUS_HEADERS = ['TRA', 'TRB', 'TRG', 'TRD']
+LOCUS_CODES = ['A', 'B', 'G', 'D', 'H', 'K', 'L']
+LOCUS_HEADERS = ['TRA', 'TRB', 'TRG', 'TRD', 'IGH', 'IGK', 'IGL']
 
 
 def parse_args(argv=None):
@@ -97,28 +97,31 @@ def read_fasta_headers(fasta_path):
 
 def target_loci(gene_symbol):
     """
-    Determine TR locus codes ('A', 'B', 'G', 'D') associated with an IMGT gene symbol.
+    Determine TR/IG locus codes associated with an IMGT gene symbol.
 
     :param gene_symbol: str, IMGT gene symbol from FASTA header field 1.
     :return: list, matching single-letter locus codes.
     """
-    if len(gene_symbol) < 4 or not gene_symbol.startswith('TR'):
+    if len(gene_symbol) < 4 or not gene_symbol.startswith(('TR', 'IG')):
         return []
 
     locus = gene_symbol[2]
     segment = gene_symbol[3]
     matched = []
 
-    if locus == 'A':
-        matched.append('A')
-        if '/DV' in gene_symbol:
-            matched.append('D')
-    elif locus in ('B', 'G'):
-        matched.append(locus)
-    elif locus == 'D':
-        matched.append('D')
-        if segment == 'V':
+    if gene_symbol.startswith('TR'):
+        if locus == 'A':
             matched.append('A')
+            if '/DV' in gene_symbol:
+                matched.append('D')
+        elif locus in ('B', 'G'):
+            matched.append(locus)
+        elif locus == 'D':
+            matched.append('D')
+            if segment == 'V':
+                matched.append('A')
+    elif locus in ('H', 'K', 'L'):
+        matched.append(locus)
 
     return matched
 
@@ -144,7 +147,7 @@ def record_feature(locus_features, region_label, source_kind):
             locus_features.add('L1')
         elif label.startswith('L-PART2'):
             locus_features.add('L2')
-        elif label.startswith('EX'):
+        elif label.startswith(('EX', 'CH', 'CL')):
             locus_features.add('C')
 
 

@@ -1,26 +1,42 @@
-Common Name	Genus species	TRA	TRB	TRG	TRD
-COW	Bos+taurus	✔	✔	✔	✔
-DROMEDARY	Camelus+dromedarius	~	✔	✔	~
-DOG	Canis+lupus+familiaris	✔	✔	✔	✔
-ZEBRAFISH	Danio+rerio	~	X	X	~
-CAT	Felis+catus	✔	✔	✔	✔
-GORILLA	Gorilla+gorilla+gorilla	✔	✔	✔	✔
-NAKED_MOLE-RAT	Heterocephalus+glaber	✔	✔	✔	✔
-HUMAN	Homo+sapiens	✔	✔	✔	✔
-CYNOMOLGUS_MONKEY	Macaca+fascicularis	X	✔	X	X
-RHESUS_MONKEY	Macaca+mulatta	✔	✔	✔	✔
-GOLDEN_HAMSTER	Mesocricetus+auratus	~	~	~	~
-AFRICAN_PYGMY_MOUSE	Mus+minutoides	X	~	X	X
-MOUSE	Mus+musculus	✔	✔	✔	✔
-SHREW_MOUSE	Mus+pahari	X	~	X	X
-WESTERN_MEDITERRANEAN_MOUSE	Mus+spretus	X	~	X	X
-FERRET	Mustela+putorius+furo	✔	✔	~	✔
-RAINBOW_TROUT	Oncorhynchus+mykiss	X	~	X	X
-RABBIT	Oryctolagus+cuniculus	~	✔	✔	✔
-SHEEP	Ovis+aries	✔	✔	X	✔
-CHIMPANZEE	Pan+troglodytes	✔	✔	✔	✔
-SUMATRAN_ORANGUTAN	Pongo+abelii	✔	✔	✔	✔
-BORNEAN_ORANGUTAN	Pongo+pygmaeus	✔	✔	✔	✔
-PIG	Sus+scrofa	X	✔	~	X
-SIAMANG	Symphalangus+syndactylus	X	✔	X	X
-DOLPHIN	Tursiops+truncatus	✔	X	✔	✔
+Common Name	Genus species	TRA	TRB	TRG	TRD	IGH	IGK	IGL
+COW	Bos+taurus	✔	✔	✔	✔	✔	✔	✔
+DROMEDARY	Camelus+dromedarius	~	✔	✔	~	X	~	X
+DOG	Canis+lupus+familiaris	✔	✔	✔	✔	✔	✔	✔
+GOAT	Capra+hircus	X	X	X	X	X	~	~
+SOOTY_MANGABEY	Cercocebus+atys	X	X	X	X	X	X	X
+GRASS_CARP	Ctenopharyngodon+idella	X	X	X	X	~	X	X
+ZEBRAFISH	Danio+rerio	~	X	X	~	✔	X	X
+HORSE	Equus+caballus	X	X	X	X	~	~	X
+CAT	Felis+catus	✔	✔	✔	✔	✔	✔	✔
+CHICKEN	Gallus+gallus	X	X	X	X	~	X	~
+GORILLA	Gorilla+gorilla+gorilla	✔	✔	✔	✔	✔	✔	✔
+NAKED_MOLE-RAT	Heterocephalus+glaber	✔	✔	✔	✔	X	X	X
+HUMAN	Homo+sapiens	✔	✔	✔	✔	✔	✔	✔
+RING-TAILED_LEMUR	Lemur+catta	X	X	X	X	~	~	~
+CYNOMOLGUS_MONKEY	Macaca+fascicularis	X	✔	X	X	✔	X	X
+RHESUS_MONKEY	Macaca+mulatta	✔	✔	✔	✔	✔	✔	✔
+PIG-TAILED_MACAQUE	Macaca+nemestrina	X	X	X	X	X	X	X
+GOLDEN_HAMSTER	Mesocricetus+auratus	~	~	~	~	~	~	~
+COOKS_MOUSE	Mus+cookii	X	X	X	X	X	X	X
+AFRICAN_PYGMY_MOUSE	Mus+minutoides	X	~	X	X	X	X	X
+MOUSE	Mus+musculus	✔	✔	✔	✔	✔	~	✔
+SHREW_MOUSE	Mus+pahari	X	~	X	X	X	X	X
+ROCK-LOVING_MOUSE	Mus+saxicola	X	X	X	X	X	X	X
+WESTERN_MEDITERRANEAN_MOUSE	Mus+spretus	X	~	X	X	X	~	~
+FERRET	Mustela+putorius+furo	✔	✔	~	✔	✔	✔	✔
+AMERICAN_MINK	Neogale+vison	X	X	X	X	~	X	X
+RAINBOW_TROUT	Oncorhynchus+mykiss	X	~	X	X	✔	X	X
+DUCK-BILLED_PLATYPUS	Ornithorhynchus+anatinus	X	X	X	X	~	X	X
+RABBIT	Oryctolagus+cuniculus	~	✔	✔	✔	✔	✔	~
+SHEEP	Ovis+aries	✔	✔	X	✔	X	✔	✔
+CHIMPANZEE	Pan+troglodytes	✔	✔	✔	✔	X	X	X
+OLIVE_BABOON	Papio+anubis+anubis	X	X	X	X	X	X	X
+SUMATRAN_ORANGUTAN	Pongo+abelii	✔	✔	✔	✔	✔	✔	✔
+BORNEAN_ORANGUTAN	Pongo+pygmaeus	✔	✔	✔	✔	✔	✔	✔
+RAT	Rattus+norvegicus	X	X	X	X	~	~	~
+BLACK_RAT	Rattus+rattus	X	X	X	X	X	X	X
+ATLANTIC_SALMON	Salmo+salar	X	X	X	X	~	X	X
+PIG	Sus+scrofa	X	✔	~	X	✔	✔	✔
+SIAMANG	Symphalangus+syndactylus	X	✔	X	X	X	X	X
+DOLPHIN	Tursiops+truncatus	✔	X	✔	✔	X	X	X
+ALPACA	Vicugna+pacos	X	X	X	X	~	X	X

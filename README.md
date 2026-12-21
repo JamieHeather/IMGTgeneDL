@@ -1,6 +1,6 @@
 # `IMGTgeneDL`
 
-## 0.7.1
+## 0.8.0
 ##### Jamie Heather | Last updated: 2026-12
 
 This tool provides an alternative way to access TCR and IG genes stored in [IMGT/GENE-DB](http://www.imgt.org/genedb/) via the command-line, aiming to:
@@ -34,7 +34,7 @@ The tool is typically run on single species at a time, given via the `-s / --spe
 
 Note that it doesn't seem that the IMGT URL interface will accept either genus or species alone, and it can be particular about formatting so maintaining proper case is advised. However it seems to download sub-species (e.g.\ searching for Mus+musculus will return all covered strains).
 
-Alternatively, users can use the `-n / --common_names` flag, and provide a common name. This only works for species that are included in the provided `species.tsv` file, which maps a common name into a scientific one for all the species for which sufficient TCR gene data exists in IMGT at the time of writing. This can be specified like so:
+Alternatively, users can use the `-n / --common_names` flag, and provide a common name. This only works for species that are included in the provided `species.tsv` file, which maps a common name into a scientific one for all the species for which sufficient data exists in IMGT at the time of writing. This can be specified like so:
 
 * `... -n -s human ...`
 * `... -n -s SHEEP ...`
@@ -50,18 +50,21 @@ Alternatively a given selection can be harvest for all species (featured in the 
 
 #### Loci
 
-This package is currently configured to download the four common TCR loci:
+This package is currently configured to download the seven commonly studied adaptive receptor loci:
 
 * A / TRA / alpha
 * B / TRB / beta
 * G / TRG / gamma
 * D / TRD / delta
+* H / IGH / heavy
+* K / IGK / kappa
+* L / IGL / lambda
 
-These must be provided to `IMGTgeneDL` using the `-L / --loci` flag, giving it the desired loci as a string of characters, e.g. `-L AB` to just download alpha and beta sequences, or `-L G` to just download gamma. Alternatively `-L TR` will simply download all four chains' sequences (equivalent to `-L ABGD`).
+These must be provided to `IMGTgeneDL` using the `-L / --loci` flag, giving it the desired loci as a string of characters, e.g. `-L AB` to just download alpha and beta sequences, or `-L G` to just download gamma. Alternatively `-L TR` will simply download all four TCR chains' sequences (equivalent to `-L ABGD`), `-L IG` will download all three IG loci, or `-L all` will get everything.
 
 #### Sequence types
 
-This tool is designed to help in the aid in the analysis of typical expressed TCR repertoires, and thus is configured by default to download the relevant parts of the loci that end up involved in expressed transcripts. The download of each is achieved using specific flags:
+This tool was initially designed to help in the aid in the analysis of typical expressed TCR repertoires, and thus is configured by default to download the relevant parts of the loci that end up involved in expressed transcripts. The download of each is achieved using specific flags:
 
 * `-l / --get_l`: download leader sequences
 * `-v / --get_v`: download V sequences
@@ -70,6 +73,10 @@ This tool is designed to help in the aid in the analysis of typical expressed TC
 * `-c / --get_c`: download constant region sequences
 
 Note that these can be combined, e.g. `-vdj` will just download the V, D, and J gene sequences. Alternatively users can apply the `-r / --get_all_regions` flag to just download all of these regions (equivalent to `-lvdjc`).
+
+#### Additional filtering
+
+TODO
 
 ##### Examples
 
@@ -153,7 +160,7 @@ Also note that `stitchr` mode will filter out any FASTA reads containing ambiguo
 
 #### `archive` mode
 
-Archive mode provides a way to bank some additional sequence features that are required for full-length TCR expression, but which are not shared in the static IMGT/GENE-DB FASTAs released via [the IMGT download page](https://imgt.org/download/GENE-DB/) (obtainable via `IMGTgeneDL -a`). Specifically it downloads the individual leader regions (L-PART1 and L-PART2), and combined TCR constant regions - which are used by tools like [`stitchr`](https://github.com/JamieHeather/stitchr/) and [`autodcr`](https://github.com/JamieHeather/autoDCR/) for more complete cDNA sequence production or annotation - with a view to improving archiving efforts (e.g. [`genedb-releases`](https://github.com/JamieHeather/genedb-releases/)).
+Archive mode provides a way to bank some additional sequence features that are required for full-length receptor expression, but which are not shared in the static IMGT/GENE-DB FASTAs released via [the IMGT download page](https://imgt.org/download/GENE-DB/) (obtainable via `IMGTgeneDL -a`). Specifically it downloads the individual leader regions (L-PART1 and L-PART2), and combined constant regions - which are used by tools like [`stitchr`](https://github.com/JamieHeather/stitchr/) and [`autodcr`](https://github.com/JamieHeather/autoDCR/) for more complete cDNA sequence production or annotation - with a view to improving archiving efforts (e.g. [`genedb-releases`](https://github.com/JamieHeather/genedb-releases/)).
 
 It is run like so, without any additional parameters:
 
@@ -171,38 +178,58 @@ This package makes use of a table located in `species.tsv` at its install locati
 
 The contents of this file can be printed by using the `-ps / --print_species` flag (`IMGTgeneDL -ps`). The table currently looks like this:
 
-| Common Name | Genus species | TRA | TRB | TRG | TRD |
-| --- | --- | --- | --- | --- | --- |
-| COW | Bos+taurus | ✔ | ✔ | ✔ | ✔ |
-| DROMEDARY | Camelus+dromedarius | ~ | ✔ | ✔ | ~ |
-| DOG | Canis+lupus+familiaris | ✔ | ✔ | ✔ | ✔ |
-| ZEBRAFISH | Danio+rerio | ~ | X | X | ~ |
-| CAT | Felis+catus | ✔ | ✔ | ✔ | ✔ |
-| GORILLA | Gorilla+gorilla+gorilla | ✔ | ✔ | ✔ | ✔ |
-| NAKED_MOLE-RAT | Heterocephalus+glaber | ✔ | ✔ | ✔ | ✔ |
-| HUMAN | Homo+sapiens | ✔ | ✔ | ✔ | ✔ |
-| CYNOMOLGUS_MONKEY | Macaca+fascicularis | X | ✔ | X | X |
-| RHESUS_MONKEY | Macaca+mulatta | ✔ | ✔ | ✔ | ✔ |
-| GOLDEN_HAMSTER | Mesocricetus+auratus | ~ | ~ | ~ | ~ |
-| AFRICAN_PYGMY_MOUSE | Mus+minutoides | X | ~ | X | X |
-| MOUSE | Mus+musculus | ✔ | ✔ | ✔ | ✔ |
-| SHREW_MOUSE | Mus+pahari | X | ~ | X | X |
-| WESTERN_MEDITERRANEAN_MOUSE | Mus+spretus | X | ~ | X | X |
-| FERRET | Mustela+putorius+furo | ✔ | ✔ | ~ | ✔ |
-| RAINBOW_TROUT | Oncorhynchus+mykiss | X | ~ | X | X |
-| RABBIT | Oryctolagus+cuniculus | ~ | ✔ | ✔ | ✔ |
-| SHEEP | Ovis+aries | ✔ | ✔ | X | ✔ |
-| CHIMPANZEE | Pan+troglodytes | ✔ | ✔ | ✔ | ✔ |
-| SUMATRAN_ORANGUTAN | Pongo+abelii | ✔ | ✔ | ✔ | ✔ |
-| BORNEAN_ORANGUTAN | Pongo+pygmaeus | ✔ | ✔ | ✔ | ✔ |
-| PIG | Sus+scrofa | X | ✔ | ~ | X |
-| SIAMANG | Symphalangus+syndactylus | X | ✔ | X | X |
-| DOLPHIN | Tursiops+truncatus | ✔ | X | ✔ | ✔ |
+| Common Name | Genus species | TRA | TRB | TRG | TRD | IGH | IGK | IGL |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| COW | Bos+taurus | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| DROMEDARY | Camelus+dromedarius | ~ | ✔ | ✔ | ~ | X | ~ | X |
+| DOG | Canis+lupus+familiaris | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| GOAT | Capra+hircus | X | X | X | X | X | ~ | ~ |
+| SOOTY_MANGABEY | Cercocebus+atys | X | X | X | X | X | X | X |
+| GRASS_CARP | Ctenopharyngodon+idella | X | X | X | X | ~ | X | X |
+| ZEBRAFISH | Danio+rerio | ~ | X | X | ~ | ✔ | X | X |
+| HORSE | Equus+caballus | X | X | X | X | ~ | ~ | X |
+| CAT | Felis+catus | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| CHICKEN | Gallus+gallus | X | X | X | X | ~ | X | ~ |
+| GORILLA | Gorilla+gorilla+gorilla | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| NAKED_MOLE-RAT | Heterocephalus+glaber | ✔ | ✔ | ✔ | ✔ | X | X | X |
+| HUMAN | Homo+sapiens | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| RING-TAILED_LEMUR | Lemur+catta | X | X | X | X | ~ | ~ | ~ |
+| CYNOMOLGUS_MONKEY | Macaca+fascicularis | X | ✔ | X | X | ✔ | X | X |
+| RHESUS_MONKEY | Macaca+mulatta | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| PIG-TAILED_MACAQUE | Macaca+nemestrina | X | X | X | X | X | X | X |
+| GOLDEN_HAMSTER | Mesocricetus+auratus | ~ | ~ | ~ | ~ | ~ | ~ | ~ |
+| COOKS_MOUSE | Mus+cookii | X | X | X | X | X | X | X |
+| AFRICAN_PYGMY_MOUSE | Mus+minutoides | X | ~ | X | X | X | X | X |
+| MOUSE | Mus+musculus | ✔ | ✔ | ✔ | ✔ | ✔ | ~ | ✔ |
+| SHREW_MOUSE | Mus+pahari | X | ~ | X | X | X | X | X |
+| ROCK-LOVING_MOUSE | Mus+saxicola | X | X | X | X | X | X | X |
+| WESTERN_MEDITERRANEAN_MOUSE | Mus+spretus | X | ~ | X | X | X | ~ | ~ |
+| FERRET | Mustela+putorius+furo | ✔ | ✔ | ~ | ✔ | ✔ | ✔ | ✔ |
+| AMERICAN_MINK | Neogale+vison | X | X | X | X | ~ | X | X |
+| RAINBOW_TROUT | Oncorhynchus+mykiss | X | ~ | X | X | ✔ | X | X |
+| DUCK-BILLED_PLATYPUS | Ornithorhynchus+anatinus | X | X | X | X | ~ | X | X |
+| RABBIT | Oryctolagus+cuniculus | ~ | ✔ | ✔ | ✔ | ✔ | ✔ | ~ |
+| SHEEP | Ovis+aries | ✔ | ✔ | X | ✔ | X | ✔ | ✔ |
+| CHIMPANZEE | Pan+troglodytes | ✔ | ✔ | ✔ | ✔ | X | X | X |
+| OLIVE_BABOON | Papio+anubis+anubis | X | X | X | X | X | X | X |
+| SUMATRAN_ORANGUTAN | Pongo+abelii | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| BORNEAN_ORANGUTAN | Pongo+pygmaeus | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| RAT | Rattus+norvegicus | X | X | X | X | ~ | ~ | ~ |
+| BLACK_RAT | Rattus+rattus | X | X | X | X | X | X | X |
+| ATLANTIC_SALMON | Salmo+salar | X | X | X | X | ~ | X | X |
+| PIG | Sus+scrofa | X | ✔ | ~ | X | ✔ | ✔ | ✔ |
+| SIAMANG | Symphalangus+syndactylus | X | ✔ | X | X | X | X | X |
+| DOLPHIN | Tursiops+truncatus | ✔ | X | ✔ | ✔ | X | X | X |
+| ALPACA | Vicugna+pacos | X | X | X | X | ~ | X | X |
 
 Note the symbols:
 * ✔ = `stitchr` eligible (i.e. >= 1 leader, V, J, and C available for a given locus)
 * ~ = some data present, but `stitchr` ineligible 
 * X = no data currently available
+
+Also note:
+* Some subspecies of above-listed species have been ignored
+* Some species appear to have no sequences for any of the listed: these are generally species which only have some partial constant region sequences available (i.e. some exons) in IMGT
 
 This table is produced using the `species` mode, to be run periodically in the maintenance of the repo. This mode takes as input two FASTA files, produced by getting the contents of the `-a/--get_all` flag, and the `-m archive` mode, e.g.:
 
@@ -218,7 +245,7 @@ This then goes through and looks to see which species are present and which loci
 
 ### Constant region sequence downloading
 
-The architecture of the TCR loci differs a little between the genes and across species, which the IMGT nomenclature has specific terms to cope with. However the URL based searching (or FASTA filtration in `stitchr` mode) in this script requires provision exact **exon names** for each species. However this presents an issue for constant regions, as these vary.
+The architecture of the loci differs a little between the genes and across species, which the IMGT nomenclature has specific terms to cope with. However the URL based searching (or FASTA filtration in `stitchr` mode) in this script requires provision exact **exon names** for each species. However this presents an issue for constant regions, as these vary.
 
 By default, `IMGTgeneDL` assumes the following exon configurations for each locus:
 
@@ -226,6 +253,19 @@ By default, `IMGTgeneDL` assumes the following exon configurations for each locu
 * **TRBC**: EX1+EX2+EX3+EX4
 * **TRGC**: EX1+EX2+EX3
 * **TRDC**: EX1+EX2+EX3+EX4UTR
+* **IGHM**: CH1+CH2+CH3+CH4
+* **IGHD**: CH1+H1+H2+CH2+CH3
+* **IGHA1**: CH1+H-CH2+CH3
+* **IGHA2**: CH1+H-CH2+CH3
+* **IGHG1**: CH1+H+CH2+CH3
+* **IGHG2**: CH1+H+CH2+CH3
+* **IGHG3**: CH1+H1+H2+H3+H4+CH2+CH3
+* **IGHG4**: CH1+H+CH2+CH3
+* **IGHE**: CH1+CH2+CH3+CH4
+* **IGKC**: CL
+* **IGLC**: CL
+
+(Note, `IMGTgeneDL` also attempts to download the membranous equivalent of each of the IGH constant regions, by also appending +M1+M2 exons, or +M for IGHA. These versions get '_M' appended to their allele name.)
 
 However requesting these complete exon arrangements automatically from IMGT often fails to produce a complete pre-spliced sequence, even when the correctly annotated individual exons appear to be present in the database. As such `IMGTgeneDL` instead downloads each exon individually and concatenates the sequences into complete constant regions as per the relevant exon orders. (This explains why '?' characters appear in the FASTA headers for constant region sequences, as this script doesn't re-calculate the relevant fields for assembled sequences, e.g. start/stop position in germline references.)
 
